@@ -1,13 +1,23 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Queue } from 'bullmq';
 import { FindOptionsWhere, Repository } from 'typeorm';
+import {
+  DEFAULT_REPORT_JOB_ATTEMPTS,
+  DEFAULT_REPORT_JOB_BACKOFF_MS,
+  GENERATE_REPORT_JOB,
+  REPORTS_QUEUE,
+} from '../queue/queue.constants';
 import { CreateReportDto } from './dto/create-report.dto';
 import { QueryReportsDto } from './dto/query-reports.dto';
+import type { GenerateReportJobData } from './processors/reports.processor';
 import { Report, ReportFormat, ReportStatus } from './reports.entity';
 import { StorageProvider } from './storage/storage-provider.abstract';
 
@@ -37,11 +47,15 @@ export interface DownloadableReportFile {
 
 @Injectable()
 export class ReportsService {
+  private readonly logger = new Logger(ReportsService.name);
+
   constructor(
     @InjectRepository(Report)
     private readonly reportsRepository: Repository<Report>,
     private readonly configService: ConfigService,
     private readonly storageProvider: StorageProvider,
+    @InjectQueue(REPORTS_QUEUE)
+    private readonly reportsQueue: Queue<GenerateReportJobData>,
   ) {}
 
   async create(dto: CreateReportDto): Promise<CreateReportResponse> {
@@ -58,6 +72,34 @@ export class ReportsService {
     });
 
     const saved = await this.reportsRepository.save(report);
+
+    try {
+      await this.reportsQueue.add(
+        GENERATE_REPORT_JOB,
+        { reportId: saved.id },
+        {
+          jobId: saved.id,
+          attempts: DEFAULT_REPORT_JOB_ATTEMPTS,
+          backoff: {
+            type: 'exponential',
+            delay: DEFAULT_REPORT_JOB_BACKOFF_MS,
+          },
+          removeOnComplete: 100,
+          removeOnFail: 100,
+        },
+      );
+      this.logger.log(`Enqueued report generation job for "${saved.id}".`);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to enqueue report job';
+      saved.status = ReportStatus.FAILED;
+      saved.errorMessage = message;
+      await this.reportsRepository.save(saved);
+      this.logger.error(
+        `Failed to enqueue job for report "${saved.id}": ${message}`,
+      );
+      throw error;
+    }
 
     return {
       id: saved.id,

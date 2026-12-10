@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { HealthModule } from './health/health.module';
+import { QueueModule } from './queue/queue.module';
 import { ReportsModule } from './reports/reports.module';
 
 @Module({
@@ -25,6 +26,7 @@ import { ReportsModule } from './reports/reports.module';
         synchronize: false,
       }),
     }),
+    QueueModule,
     HealthModule,
     ReportsModule,
   ],

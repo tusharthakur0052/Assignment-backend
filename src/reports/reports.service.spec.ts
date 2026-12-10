@@ -1,7 +1,14 @@
+import { getQueueToken } from '@nestjs/bullmq';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import {
+  DEFAULT_REPORT_JOB_ATTEMPTS,
+  DEFAULT_REPORT_JOB_BACKOFF_MS,
+  GENERATE_REPORT_JOB,
+  REPORTS_QUEUE,
+} from '../queue/queue.constants';
 import { Report, ReportFormat, ReportStatus } from './reports.entity';
 import { ReportsService } from './reports.service';
 import { StorageProvider } from './storage/storage-provider.abstract';
@@ -13,6 +20,7 @@ describe('ReportsService', () => {
   const findAndCountMock = jest.fn();
   const findOneMock = jest.fn();
   const storageGetMock = jest.fn();
+  const queueAddMock = jest.fn();
 
   const mockReport = (overrides: Partial<Report> = {}): Report => ({
     id: '11111111-1111-4111-8111-111111111111',
@@ -60,6 +68,12 @@ describe('ReportsService', () => {
             get: storageGetMock,
           },
         },
+        {
+          provide: getQueueToken(REPORTS_QUEUE),
+          useValue: {
+            add: queueAddMock,
+          },
+        },
       ],
     }).compile();
 
@@ -67,10 +81,11 @@ describe('ReportsService', () => {
   });
 
   describe('create', () => {
-    it('creates a PENDING report and returns accepted metadata', async () => {
+    it('creates a PENDING report, enqueues a BullMQ job, and returns accepted metadata', async () => {
       const entity = mockReport();
       createMock.mockReturnValue(entity);
       saveMock.mockResolvedValue(entity);
+      queueAddMock.mockResolvedValue({ id: entity.id });
 
       const result = await service.create({
         name: '  Users Report  ',
@@ -86,6 +101,20 @@ describe('ReportsService', () => {
         filters: { startDate: '2026-01-01' },
       });
       expect(saveMock).toHaveBeenCalledWith(entity);
+      expect(queueAddMock).toHaveBeenCalledWith(
+        GENERATE_REPORT_JOB,
+        { reportId: entity.id },
+        {
+          jobId: entity.id,
+          attempts: DEFAULT_REPORT_JOB_ATTEMPTS,
+          backoff: {
+            type: 'exponential',
+            delay: DEFAULT_REPORT_JOB_BACKOFF_MS,
+          },
+          removeOnComplete: 100,
+          removeOnFail: 100,
+        },
+      );
       expect(result).toEqual({
         id: entity.id,
         name: entity.name,
@@ -93,6 +122,27 @@ describe('ReportsService', () => {
         status: ReportStatus.PENDING,
         message: 'Report generation has been queued.',
       });
+    });
+
+    it('marks report FAILED if enqueueing fails', async () => {
+      const entity = mockReport();
+      createMock.mockReturnValue(entity);
+      saveMock.mockResolvedValue(entity);
+      queueAddMock.mockRejectedValue(new Error('Redis connection refused'));
+
+      await expect(
+        service.create({
+          name: 'Users Report',
+          format: ReportFormat.CSV,
+        }),
+      ).rejects.toThrow('Redis connection refused');
+
+      expect(saveMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: ReportStatus.FAILED,
+          errorMessage: 'Redis connection refused',
+        }),
+      );
     });
   });
 
