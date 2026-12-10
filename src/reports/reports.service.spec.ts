@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Report, ReportFormat, ReportStatus } from './reports.entity';
 import { ReportsService } from './reports.service';
+import { StorageProvider } from './storage/storage-provider.abstract';
 
 describe('ReportsService', () => {
   let service: ReportsService;
@@ -11,6 +12,7 @@ describe('ReportsService', () => {
   const saveMock = jest.fn();
   const findAndCountMock = jest.fn();
   const findOneMock = jest.fn();
+  const storageGetMock = jest.fn();
 
   const mockReport = (overrides: Partial<Report> = {}): Report => ({
     id: '11111111-1111-4111-8111-111111111111',
@@ -48,6 +50,14 @@ describe('ReportsService', () => {
           provide: ConfigService,
           useValue: {
             get: jest.fn().mockReturnValue('local'),
+          },
+        },
+        {
+          provide: StorageProvider,
+          useValue: {
+            storageType: 'LOCAL',
+            save: jest.fn(),
+            get: storageGetMock,
           },
         },
       ],
@@ -157,10 +167,29 @@ describe('ReportsService', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('returns temporary placeholder file when report is COMPLETED', async () => {
+    it('throws NotFoundException when COMPLETED report has no filePath', async () => {
       findOneMock.mockResolvedValue(
         mockReport({
           status: ReportStatus.COMPLETED,
+          filePath: null,
+          completedAt: new Date('2026-12-10T10:05:00Z'),
+        }),
+      );
+
+      await expect(
+        service.getDownloadFile('11111111-1111-4111-8111-111111111111'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('retrieves stored file from StorageProvider when report is COMPLETED', async () => {
+      const fileBytes = Buffer.from('id,name\n1,Aarav', 'utf-8');
+      storageGetMock.mockResolvedValue(fileBytes);
+      findOneMock.mockResolvedValue(
+        mockReport({
+          status: ReportStatus.COMPLETED,
+          filePath: 'users-report-11111111.csv',
+          fileName: 'users-report-11111111.csv',
+          mimeType: 'text/csv; charset=utf-8',
           completedAt: new Date('2026-12-10T10:05:00Z'),
         }),
       );
@@ -169,11 +198,10 @@ describe('ReportsService', () => {
         '11111111-1111-4111-8111-111111111111',
       );
 
-      expect(file.fileName).toBe('users-report-placeholder.txt');
-      expect(file.mimeType).toBe('text/plain; charset=utf-8');
-      expect(file.buffer.toString('utf-8')).toContain(
-        'Temporary Phase 2 placeholder',
-      );
+      expect(storageGetMock).toHaveBeenCalledWith('users-report-11111111.csv');
+      expect(file.fileName).toBe('users-report-11111111.csv');
+      expect(file.mimeType).toBe('text/csv; charset=utf-8');
+      expect(file.buffer).toEqual(fileBytes);
     });
   });
 });

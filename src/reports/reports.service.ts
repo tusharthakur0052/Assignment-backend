@@ -9,6 +9,7 @@ import { FindOptionsWhere, Repository } from 'typeorm';
 import { CreateReportDto } from './dto/create-report.dto';
 import { QueryReportsDto } from './dto/query-reports.dto';
 import { Report, ReportFormat, ReportStatus } from './reports.entity';
+import { StorageProvider } from './storage/storage-provider.abstract';
 
 export interface CreateReportResponse {
   id: string;
@@ -40,6 +41,7 @@ export class ReportsService {
     @InjectRepository(Report)
     private readonly reportsRepository: Repository<Report>,
     private readonly configService: ConfigService,
+    private readonly storageProvider: StorageProvider,
   ) {}
 
   async create(dto: CreateReportDto): Promise<CreateReportResponse> {
@@ -113,26 +115,28 @@ export class ReportsService {
       );
     }
 
-    // Temporary Phase 2 placeholder until Phase 3/4 generators and storage providers are implemented.
+    if (!report.filePath) {
+      throw new NotFoundException(
+        `Report "${id}" does not have an associated stored file.`,
+      );
+    }
+
+    const buffer = await this.storageProvider.get(report.filePath);
+    const defaultExt = report.format === ReportFormat.PDF ? 'pdf' : 'csv';
+    const defaultMime =
+      report.format === ReportFormat.PDF
+        ? 'application/pdf'
+        : 'text/csv; charset=utf-8';
     const safeName =
       report.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'report';
-    const fileName = report.fileName ?? `${safeName}-placeholder.txt`;
-    const mimeType = report.mimeType ?? 'text/plain; charset=utf-8';
-    const placeholderText = [
-      `Temporary Phase 2 placeholder download for report "${report.name}"`,
-      `Report ID: ${report.id}`,
-      `Format: ${report.format}`,
-      `Status: ${report.status}`,
-      'Real CSV/PDF generation and storage retrieval will be added in Phases 3-5.',
-    ].join('\n');
 
     return {
-      buffer: Buffer.from(placeholderText, 'utf-8'),
-      fileName,
-      mimeType,
+      buffer,
+      fileName: report.fileName ?? `${safeName}.${defaultExt}`,
+      mimeType: report.mimeType ?? defaultMime,
     };
   }
 }
