@@ -10,10 +10,22 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiOperation,
+  ApiParam,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CreateReportDto } from './dto/create-report.dto';
 import { QueryReportsDto } from './dto/query-reports.dto';
+import {
+  CreateReportResponseDto,
+  ErrorResponseDto,
+  PaginatedReportsResponseDto,
+  ReportResponseDto,
+} from './dto/report-response.dto';
 import { Report } from './reports.entity';
 import {
   CreateReportResponse,
@@ -32,15 +44,29 @@ export class ReportsController {
   @ApiResponse({
     status: 202,
     description: 'Report request accepted and queued.',
+    type: CreateReportResponseDto,
   })
-  @ApiResponse({ status: 400, description: 'Invalid request payload.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid request payload.',
+    type: ErrorResponseDto,
+  })
   create(@Body() dto: CreateReportDto): Promise<CreateReportResponse> {
     return this.reportsService.create(dto);
   }
 
   @Get()
   @ApiOperation({ summary: 'List reports ordered newest first' })
-  @ApiResponse({ status: 200, description: 'Paginated list of reports.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Paginated list of reports.',
+    type: PaginatedReportsResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid query parameters.',
+    type: ErrorResponseDto,
+  })
   findAll(@Query() query: QueryReportsDto): Promise<PaginatedReportsResponse> {
     return this.reportsService.findAll(query);
   }
@@ -48,9 +74,21 @@ export class ReportsController {
   @Get(':id')
   @ApiOperation({ summary: 'Get report metadata and current status by ID' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'Report UUID' })
-  @ApiResponse({ status: 200, description: 'Report details.' })
-  @ApiResponse({ status: 400, description: 'Invalid UUID format.' })
-  @ApiResponse({ status: 404, description: 'Report not found.' })
+  @ApiResponse({
+    status: 200,
+    description: 'Report details.',
+    type: ReportResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid UUID format.',
+    type: ErrorResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Report not found.',
+    type: ErrorResponseDto,
+  })
   findOne(@Param('id', new ParseUUIDPipe()) id: string): Promise<Report> {
     return this.reportsService.findOne(id);
   }
@@ -58,11 +96,21 @@ export class ReportsController {
   @Get(':id/download')
   @ApiOperation({ summary: 'Download a completed report file' })
   @ApiParam({ name: 'id', format: 'uuid', description: 'Report UUID' })
-  @ApiResponse({ status: 200, description: 'Report file stream.' })
-  @ApiResponse({ status: 404, description: 'Report not found.' })
+  @ApiProduces('text/csv', 'application/pdf')
+  @ApiResponse({
+    status: 200,
+    description: 'Generated CSV or PDF report file.',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Report or stored file not found.',
+    type: ErrorResponseDto,
+  })
   @ApiResponse({
     status: 409,
     description: 'Report is not yet COMPLETED.',
+    type: ErrorResponseDto,
   })
   async download(
     @Param('id', new ParseUUIDPipe()) id: string,

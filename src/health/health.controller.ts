@@ -11,6 +11,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
+import { HealthResponseDto } from './dto/health-response.dto';
 
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
@@ -39,8 +40,16 @@ export class HealthController implements OnModuleDestroy {
 
   @Get()
   @ApiOperation({ summary: 'Check API, PostgreSQL, and Redis health' })
-  @ApiResponse({ status: 200, description: 'All services are up.' })
-  @ApiResponse({ status: 503, description: 'One or more services are down.' })
+  @ApiResponse({
+    status: 200,
+    description: 'All services are up.',
+    type: HealthResponseDto,
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'One or more services are down.',
+    type: HealthResponseDto,
+  })
   async check(@Res() res: Response): Promise<void> {
     const [postgres, redis] = await Promise.all([
       this.checkPostgres(),
