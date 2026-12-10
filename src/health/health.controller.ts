@@ -7,6 +7,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
@@ -22,6 +23,7 @@ export interface HealthResponse {
   timestamp: string;
 }
 
+@ApiTags('Health')
 @Controller('health')
 export class HealthController implements OnModuleDestroy {
   constructor(
@@ -36,6 +38,9 @@ export class HealthController implements OnModuleDestroy {
   }
 
   @Get()
+  @ApiOperation({ summary: 'Check API, PostgreSQL, and Redis health' })
+  @ApiResponse({ status: 200, description: 'All services are up.' })
+  @ApiResponse({ status: 503, description: 'One or more services are down.' })
   async check(@Res() res: Response): Promise<void> {
     const [postgres, redis] = await Promise.all([
       this.checkPostgres(),
