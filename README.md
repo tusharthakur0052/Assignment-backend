@@ -35,7 +35,13 @@ NestJS + TypeScript backend for the Background Report Generation System.
    ```bash
    curl http://localhost:3001/health
    ```
-   Swagger UI is available at `http://localhost:3001/api/docs` (OpenAPI JSON at `http://localhost:3001/api/docs-json`).
+
+## Swagger / API Documentation
+
+Once the server is running, interactive API documentation is available at:
+
+- **Swagger UI:** [http://localhost:3001/api/docs](http://localhost:3001/api/docs)
+- **OpenAPI JSON:** [http://localhost:3001/api/docs-json](http://localhost:3001/api/docs-json)
 
 ## Database Migrations
 
